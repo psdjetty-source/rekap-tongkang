@@ -1,0 +1,137 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HM Unit</title>
+<style>
+body{margin:0;background:#eef2f1;color:#17302c;font:15px sans-serif}
+header{background:#11574a;color:#fff;padding:16px;font-size:19px;font-weight:700}
+.c{background:#fff;border-radius:10px;margin:10px;padding:12px;overflow-x:auto}
+button{background:#11574a;color:#fff;border:0;border-radius:8px;padding:10px 14px;margin:3px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:8px;margin:3px 0 8px;font:inherit}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #c5d5d1;padding:5px;text-align:left}
+</style>
+<header>Rekap HM Unit</header>
+<div class="c" id="login"><input id="nama" placeholder="Nama (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
+<div id="isi" hidden>
+<div class="c" id="adm" hidden><b>Upload file Excel</b><br><small>Perlu kolom Tanggal, Nama Operator, Unit, HM Awal, HM Akhir</small><input type="file" id="file" accept=".xlsx,.xls,.xlsm"></div>
+<div class="c"><select id="orang"></select><small>Dari</small><input id="dari" type="date"><small>Sampai</small><input id="sampai" type="date"><div id="hasil"></div></div>
+<div class="c"><button id="keluar">Keluar</button></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+const ADMIN_UID="A2QBFUcqcyXalrBbGENBJgm7RRJ3",DOMAIN="@hm.aois";
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const kunci=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
+const fmt=n=>n.toLocaleString("id-ID",{maximumFractionDigits:2});
+const BLN={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,agt:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
+function tanggal(t){
+ const m=t.trim().match(/^(\d{1,2})[\/\- ]([a-z]+|\d{1,2})[a-z]*[\/\- ](\d{2}|\d{4})$/i);
+ if(!m)return null;
+ const b=+m[2]||BLN[m[2].slice(0,3).toLowerCase()],y=m[3].length==2?2000+ +m[3]:+m[3],d=+m[1];
+ const x=new Date(Date.UTC(y,b-1,d));
+ return b&&x.getUTCMonth()==b-1&&x.getUTCDate()==d?x.toISOString().slice(0,10):null;
+}
+function angka(v){
+ if(typeof v=="number")return v;
+ const s=String(v).trim().replace(",",".");
+ return s===""?NaN:Number(s);
+}
+const keTanggal=v=>typeof v=="number"?new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10):tanggal(String(v));
+const rapi=v=>String(v??"").trim().replace(/\s+/g," ");
+const KOLOM={tgl:/^tanggal/,shift:/^shift/,nama:/^nama/,unit:/^unit/,awal:/^hm ?awal/,akhir:/^hm ?akhir/,lokasi:/^lokasi/,rit:/^ritase/,job:/^job|aktivitas/};
+function baca(baris){
+ let k,mulai=0;
+ for(let i=0;i<baris.length&&!k;i++){
+  const h=Array.from(baris[i],x=>rapi(x).toLowerCase()),p={};
+  for(const n in KOLOM)p[n]=h.findIndex(x=>KOLOM[n].test(x));
+  if(["tgl","nama","unit","awal","akhir"].every(n=>p[n]>=0)){k=p;mulai=i+1}
+ }
+ if(!k)return null;
+ const hasil=[],salah=[];
+ baris.slice(mulai).forEach((r,i)=>{
+  const ambilKolom=n=>k[n]<0?"":r[k[n]]??"",nama=rapi(ambilKolom("nama"));
+  if(!kunci(nama))return;
+  const tgl=keTanggal(ambilKolom("tgl")),awal=angka(ambilKolom("awal")),akhir=angka(ambilKolom("akhir")),unit=rapi(ambilKolom("unit"));
+  if(!tgl||!unit||!(akhir>=awal))salah.push("Baris "+(mulai+i+1)+": "+nama+" "+unit);
+  else hasil.push({tgl,nama,unit,awal,akhir,shift:rapi(ambilKolom("shift")),lokasi:rapi(ambilKolom("lokasi")),rit:angka(ambilKolom("rit"))||0,job:rapi(ambilKolom("job"))});
+ });
+ return{hasil,salah};
+}
+const total=b=>b.reduce((s,r)=>s+r.akhir-r.awal,0);
+let db,auth,admin=false,daftar={},urutan=0;
+const dok=(u,bln)=>db.doc(`hm/${u}/bulan/${bln}`);
+async function ambil(u,bln){const d=await dok(u,bln).get({source:"server"});return d.exists?d.data().baris:[]}
+async function periode(u,dari,sampai){
+ const q=await db.collection(`hm/${u}/bulan`).get({source:"server"});
+ return q.docs.flatMap(d=>d.data().baris).filter(r=>r.tgl>=dari&&r.tgl<=sampai).sort((x,y)=>x.tgl.localeCompare(y.tgl)||x.awal-y.awal);
+}
+async function tampil(){
+ const u=$("orang").value,dari=$("dari").value,sampai=$("sampai").value,no=++urutan;
+ if(!u||!dari||!sampai)return $("hasil").innerHTML="Belum ada data.";
+ $("hasil").textContent="Memuat…";
+ try{
+  let html;
+  if(u=="*"){
+   const semua=await Promise.all(Object.keys(daftar).map(async k=>[daftar[k],total(await periode(k,dari,sampai))]));
+   html="<table><tr><th>Nama</th><th>Total jam</th></tr>"+semua.sort().map(([n,j])=>`<tr><td>${esc(n)}</td><td>${fmt(j)}</td></tr>`).join("")+`<tr><th>TOTAL</th><th>${fmt(semua.reduce((s,x)=>s+x[1],0))}</th></tr></table>`;
+  }else{
+   const b=await periode(u,dari,sampai),unit={};
+   b.forEach(r=>unit[r.unit]=(unit[r.unit]||0)+r.akhir-r.awal);
+   html=`<h3>${esc(daftar[u])}: ${fmt(total(b))} jam, ${fmt(b.reduce((s,r)=>s+(r.rit||0),0))} rit</h3>`+Object.entries(unit).map(([n,j])=>`${esc(n)}: <b>${fmt(j)} jam</b><br>`).join("")+
+   "<table><tr><th>Tanggal</th><th>Shift</th><th>Unit</th><th>HM awal</th><th>HM akhir</th><th>Jam</th><th>Lokasi</th><th>Rit</th><th>Aktivitas</th></tr>"+b.map(r=>`<tr><td>${r.tgl.split("-").reverse().join("/")}</td><td>${esc(r.shift||"")}</td><td>${esc(r.unit)}</td><td>${fmt(r.awal)}</td><td>${fmt(r.akhir)}</td><td>${fmt(r.akhir-r.awal)}</td><td>${esc(r.lokasi||"")}</td><td>${r.rit||""}</td><td>${esc(r.job||"")}</td></tr>`).join("")+"</table>";
+  }
+  if(no==urutan)$("hasil").innerHTML=html;
+ }catch(e){if(no==urutan)$("hasil").textContent="Gagal memuat: "+e.message}
+}
+function isiOrang(){
+ const lama=$("orang").value;
+ $("orang").innerHTML=(admin?'<option value="*">Semua karyawan</option>':"")+Object.keys(daftar).sort().map(k=>`<option value="${k}">${esc(daftar[k])}</option>`).join("");
+ if([...$("orang").options].some(o=>o.value==lama))$("orang").value=lama;
+ tampil();
+}
+$("file").onchange=async ev=>{
+ const file=ev.target.files[0];if(!file)return;
+ try{
+  const wb=XLSX.read(await file.arrayBuffer());
+  let data=null;
+  for(const n of wb.SheetNames){data=baca(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:""}));if(data&&data.hasil.length)break}
+  if(!data||!data.hasil.length)return alert("Tidak ada data yang terbaca. Cek judul kolomnya.");
+  const{hasil,salah}=data;
+  if(!confirm(`Simpan ${hasil.length} baris?`+(salah.length?`\n${salah.length} baris dilewati karena belum lengkap:\n${salah.slice(0,8).join("\n")}`:"")))return;
+  const grup={};
+  hasil.forEach(r=>(grup[kunci(r.nama)+"|"+r.tgl.slice(0,7)]||=[]).push(r));
+  $("hasil").textContent="Menyimpan…";
+  const batch=db.batch();
+  await Promise.all(Object.entries(grup).map(async([g,baris])=>{
+   const[u,bln]=g.split("|"),tgl=new Set(baris.map(r=>r.tgl));
+   const lama=(await ambil(u,bln)).filter(r=>!tgl.has(r.tgl));
+   batch.set(dok(u,bln),{baris:[...lama,...baris.map(({nama,...r})=>r)]});
+   daftar[u]=baris[0].nama;
+  }));
+  batch.set(db.doc("hm_admin/daftar"),{nama:daftar});
+  await batch.commit();
+  isiOrang();alert("Tersimpan.");
+ }catch(e){alert("Gagal: "+e.message);tampil()}
+ finally{ev.target.value=""}
+};
+if(!window.firebase)$("login").textContent="Tidak bisa memuat Firebase. Cek internet, lalu muat ulang.";
+else{
+ firebase.initializeApp({apiKey:"AIzaSyB2adBvHIzndQ1o631UMZ_VPAkFhWBXQhQ",authDomain:"aois-2929c.firebaseapp.com",projectId:"aois-2929c",appId:"1:597869545622:web:4f9a8c898783d6860bdab7"});
+ auth=firebase.auth();db=firebase.firestore();
+ auth.onAuthStateChanged(async u=>{
+  $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};urutan++;
+  if(!u)return;
+  admin=u.uid===ADMIN_UID;$("adm").hidden=!admin;
+  const n=new Date(),p=x=>String(x).padStart(2,"0"),b=n.getFullYear()+"-"+p(n.getMonth()+1);
+  $("dari").value=b+"-01";$("sampai").value=b+"-"+p(new Date(n.getFullYear(),n.getMonth()+1,0).getDate());
+  try{
+   if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{}}
+   else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()}}
+   isiOrang();
+  }catch(e){$("hasil").textContent="Gagal memuat: "+e.message}
+ });
+}
+$("masuk").onclick=()=>{const n=$("nama").value.trim(),email=n.includes("@")?n:kunci(n)+DOMAIN;
+ auth.signInWithEmailAndPassword(email,$("sandi").value).then(()=>$("sandi").value="").catch(()=>alert("Nama atau password salah, atau tidak ada internet."))};
+$("keluar").onclick=()=>auth.signOut();
+$("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
+</script>
