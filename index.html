@@ -8,6 +8,8 @@ input,select,textarea{width:100%;box-sizing:border-box;padding:8px;margin:3px 0 
 .bar{height:14px;background:#1f5fbf;border-radius:4px}small{color:#5d6b82}
 nav{display:flex;position:sticky;top:0;background:#152b4f;padding:4px;z-index:2}nav button{flex:1}nav button.on{background:#fff;color:#152b4f}
 body.data #sum,body.data #chart,body.data #aksi,body.data #form,body:not(.data) #list{display:none}summary{cursor:pointer;padding:4px 0}
+pre{white-space:pre-wrap;font:14px/1.5 sans-serif}
+table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #c9d1de;padding:4px;text-align:left}
 </style>
 <header id="title">Rekap Loading Tongkang</header>
 <nav><button id="m0" class="on">Beranda</button><button id="m1">Data tersimpan</button></nav>
@@ -45,34 +47,48 @@ const jm=r=>r.murni>0?r.murni:null;
 const rate=r=>{const h=jm(r);return h>0?r.cargo/h:null};
 const murni=r=>hm(jm(r)),kotor=r=>hm(dur(r.sandar,r.final));
 const tg=v=>v?v.slice(8,10)+"/"+v.slice(5,7)+"/"+v.slice(0,4)+" "+v.slice(11):"";
+const tglMuat=r=>r.sandar||r.eta||r.start||"";
+const urut=()=>[...data].sort((a,b)=>tglMuat(a).localeCompare(tglMuat(b)));
+const rekap=()=>`<div class="c"><b>Rekap lengkap</b><div style="overflow-x:auto"><table><tr><th>No</th><th>Tanggal</th><th>TB / BG</th><th>Cargo (MT)</th><th>Murni</th><th>Kotor</th></tr>${urut().map((r,i)=>`<tr><td>${i+1}</td><td>${esc(tg(tglMuat(r)).slice(0,10))}</td><td>${esc(r.tb)}<br>${esc(r.bg)}</td><td>${f(r.cargo)}</td><td>${murni(r)||"-"}</td><td>${kotor(r)||"-"}</td></tr>`).join("")}<tr><th colspan="3">TOTAL ${data.length} muatan</th><th>${f(data.reduce((s,r)=>s+r.cargo,0))}</th><th></th><th></th></tr></table></div><button data-all="1">Laporan lengkap + rincian</button></div>`;
 function render(){
  localStorage.setItem("data",JSON.stringify(data));
  const c=data.reduce((s,r)=>s+r.cargo,0),h=data.reduce((s,r)=>s+(jm(r)||0),0),cr=data.reduce((s,r)=>s+(jm(r)?r.cargo:0),0),m=Math.max(1,...data.map(r=>r.cargo));
  $("sum").innerHTML=`<small>Total cargo</small><h2>${f(c)} MT</h2>${data.length} muatan, loading murni ${hm(h)}, ${h?f(cr/h,1):"-"} MT/jam`;
  $("chart").innerHTML="<b>Cargo per barge (MT)</b>"+data.map(r=>`<div><small>${esc(r.bg)}: ${f(r.cargo)}</small><div class="bar" style="width:${r.cargo/m*100}%"></div></div>`).join("");
- $("list").innerHTML=data.map((r,i)=>`<details class="c"><summary><b>${esc(r.tb)} / ${esc(r.bg)}</b><br><small>${f(r.cargo)} MT, ${esc(tg(r.sandar).slice(0,10))}</small></summary><small>${esc(r.owner)}</small><br>${K.slice(4).map((k,j)=>N[j+4]+": "+esc(tg(r[k]))).join("<br>")}<br>Loading murni ${murni(r)}, loading kotor ${kotor(r)}, lama muat ${hm(dur(r.initial,r.final))}, sandar–cast off ${hm(dur(r.sandar,r.castoff))}<br><b>${f(r.cargo)} MT, ${rate(r)?f(rate(r),1):"-"} MT/jam</b><br><button data-w="${i}">Format WA</button>${admin?`<button data-e="${i}">Ubah</button><button data-x="${i}">Hapus</button>`:""}</details>`).join("");
+ $("list").innerHTML=rekap()+data.map((r,i)=>`<details class="c"><summary><b>${esc(r.tb)} / ${esc(r.bg)}</b><br><small>${f(r.cargo)} MT, ${esc(tg(r.sandar).slice(0,10))}</small></summary><pre>${esc(wa(r).replace(/\*/g,""))}</pre><small>Lama muat ${hm(dur(r.initial,r.final))||"-"}, sandar–cast off ${hm(dur(r.sandar,r.castoff))||"-"}</small><br><button data-w="${i}">Format WA</button>${admin?`<button data-e="${i}">Ubah</button><button data-x="${i}">Hapus</button>`:""}</details>`).join("");
 }
 $("f").innerHTML=K.map((k,i)=>`<label>${N[i]}${k=="owner"?`<select id="i_${k}">${O.map(o=>`<option>${o}</option>`).join("")}</select>`:`<input id="i_${k}" ${i>3?'type="datetime-local"':k=="cargo"?'type="number" step="0.001"':""}>`}</label>`).join("");
-function clear_(){edit=-1;K.forEach(k=>$("i_"+k).value="");$("i_owner").selectedIndex=0;$("ft").textContent="Input muatan"}
+$("f").insertAdjacentHTML("beforeend",'<label>Rincian kegiatan<textarea id="i_log" rows="14" placeholder="09:30-12:00 loading"></textarea></label>');
+function jumlahMurni(log){
+ let t=0;
+ for(const l of log.split("\n")){
+  const m=l.match(/(\d{1,2})[:.](\d{2})\s*(?:-|–|—|s\/d)\s*(\d{1,2})[:.](\d{2})/);
+  if(!m||!/^\W*loading\b/i.test(l.slice(m.index+m[0].length)))continue;
+  let n=(m[3]*60+ +m[4])-(m[1]*60+ +m[2]);if(n<0)n+=1440;t+=n;
+ }
+ return t/60;
+}
+function clear_(){$("i_log").value="";edit=-1;K.forEach(k=>$("i_"+k).value="");$("i_owner").selectedIndex=0;$("ft").textContent="Input muatan"}
 $("clr").onclick=clear_;
 $("save").onclick=()=>{
  if(!boleh())return;
  const r=Object.fromEntries(K.map(k=>[k,$("i_"+k).value.trim()]));r.cargo=+r.cargo;
  if(!r.tb||!r.bg||!(r.cargo>0))return alert("Isi TB, BG, dan cargo.");
  if(dur(r.start,r.stop)<0)return alert("Stop loading lebih awal dari start.");
- if(edit>=0)r.murni=data[edit].murni||0;
+ r.log=koreksi($("i_log").value.trim())[0];r.murni=jumlahMurni(r.log);
  edit<0?data.push(r):data[edit]=r;clear_();render();kirimAwan();
 };
 const jam=v=>v?v.slice(11)+" ("+v.slice(8,10)+"/"+v.slice(5,7)+"/"+v.slice(2,4)+")":"-";
-const wa=r=>[`*TB. ${r.tb.toUpperCase()}*`,`*BG. ${r.bg.toUpperCase()}*`,"--------------------",...K.slice(4).map((k,j)=>`• ${N[j+4].toUpperCase()} : ${jam(r[k])}`),`• TOTAL CARGO : ${f(r.cargo)} MT`,`• LOADING MURNI : ${murni(r)||"-"} jam`,`• LOADING KOTOR : ${kotor(r)||"-"} jam`,`• RATE : ${rate(r)?f(rate(r),1):"-"} MT/jam`,`• CARGO : ${r.owner}`].join("\n");
+const wa=r=>[`*TB. ${r.tb.toUpperCase()}*`,`*BG. ${r.bg.toUpperCase()}*`,"--------------------",...K.slice(4).map((k,j)=>`• ${N[j+4].toUpperCase()} : ${jam(r[k])}`),`• TOTAL CARGO : ${f(r.cargo)} MT`,`• LOADING MURNI : ${murni(r)||"-"} jam`,`• LOADING KOTOR : ${kotor(r)||"-"} jam`,`• RATE : ${rate(r)?f(rate(r),1):"-"} MT/jam`,`• CARGO : ${r.owner}`].join("\n")+(r.log?"\n--------------------\n"+r.log:"");
 const buka=t=>{$("watext").value=t;$("wabox").hidden=false};
-$("waall").onclick=()=>buka(data.map(wa).join("\n\n")+`\n\n*TOTAL ${data.length} MUATAN : ${f(data.reduce((s,r)=>s+r.cargo,0))} MT*`);
+$("waall").onclick=()=>buka(data.map(r=>wa({...r,log:""})).join("\n\n")+`\n\n*TOTAL ${data.length} MUATAN : ${f(data.reduce((s,r)=>s+r.cargo,0))} MT*`);
 const bagi=t=>{if(A)A.share(t);else window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank")};
 $("wasend").onclick=()=>bagi($("watext").value);
 $("waclose").onclick=()=>$("wabox").hidden=true;
-$("list").onclick=e=>{const{e:u,x,w}=e.target.dataset;
+$("list").onclick=e=>{const{e:u,x,w,all}=e.target.dataset;
+ if(all!=null)buka(urut().map(wa).join("\n\n"));
  if(w!=null)buka(wa(data[+w]));
- if(u!=null){edit=+u;const o=data[edit].owner;if(![...$("i_owner").options].some(p=>p.value===o))$("i_owner").add(new Option(o));K.forEach(k=>$("i_"+k).value=data[edit][k]);$("ft").textContent="Ubah "+data[edit].bg;menu(0);$("form").scrollIntoView()}
+ if(u!=null){edit=+u;const o=data[edit].owner;if(![...$("i_owner").options].some(p=>p.value===o))$("i_owner").add(new Option(o));K.forEach(k=>$("i_"+k).value=data[edit][k]);$("i_log").value=data[edit].log||"";$("ft").textContent="Ubah "+data[edit].bg;menu(0);$("form").scrollIntoView()}
  if(x!=null&&boleh()&&confirm("Hapus data ini?")){data.splice(+x,1);clear_();render();kirimAwan()}
 };
 $("kirim").onclick=()=>bagi("REKAP1:"+JSON.stringify(data));
@@ -85,7 +101,7 @@ const angka=s=>{
  return Number(s);
 };
 const waktu=v=>{
- const m=v.match(/(\d{1,2})[:.](\d{2})\s*\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,4})/);
+ const m=v.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,4})/);
  if(!m)return null;
  const[,j,mn,d,b,y]=m,p=x=>x.padStart(2,"0");
  const s=`${y.length==2?"20"+y:y}-${p(b)}-${p(d)}T${p(j)}:${mn}`,t=new Date(s+"Z");
@@ -103,20 +119,21 @@ function koreksi(t){
 }
 function bacaWA(teks){
  const hasil=[];let r=null;
- for(const baris of teks.split("\n")){
+ for(const baris of teks.replace(/[ \t]+(?=TB\.)/g,"\n").split("\n")){
   const l=baris.replace(/[*•_]/g,"").trim();let m;
-  if(m=l.match(/^TB\b[.\s:]*(.+)/i)){r=Object.fromEntries(K.map(k=>[k,""]));r.tb=m[1].trim();r.owner="PT. Prabuco";r.murni=0;hasil.push(r);continue}
+  if(m=l.match(/^TB\b[.\s:]*(.+)/i)){r=Object.fromEntries(K.map(k=>[k,""]));r.tb=m[1].replace(/[.\s]+$/,"").trim();r.owner="PT. Prabuco";r.murni=0;r.log="";hasil.push(r);continue}
   if(!r)continue;
+  const mulai=/^(\d{1,2}[:.]\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}$)/.test(l);
   if(m=l.match(/(\d{1,2})[:.](\d{2})\s*(?:-|–|—|s\/d)\s*(\d{1,2})[:.](\d{2})/)){
-   if(/loading/i.test(l)&&!/(stop|wait\w*|tunggu|menunggu|pending|delay|tunda|belum)\s+loading/i.test(l)){
+   if(/^\W*loading\b/i.test(l.slice(m.index+m[0].length))){
     let menit=(m[3]*60+ +m[4])-(m[1]*60+ +m[2]);if(menit<0)menit+=1440;r.murni+=menit/60;
    }
-   continue;
+   r.log+=l+"\n";continue;
   }
-  if(m=l.match(/^BG\b[.\s:]*(.+)/i)){r.bg=m[1].trim();continue}
-  if(m=l.match(/^(?:TOTAL\s+)?CARGO\s*:?\s*(.*)/i)){if(/^\d/.test(m[1]))r.cargo=angka(m[1]);else if(m[1])r.owner=m[1];continue}
+  if(m=l.match(/^BG\b[.\s:]*(.+)/i)){r.bg=m[1].replace(/[.\s]+$/,"").trim();continue}
+  if(m=l.match(/^(?:TOTAL\s+)?CARGO\s*:?\s*(.*)/i)){if(/^\d/.test(m[1]))r.cargo=angka(m[1]);else if(m[1])r.owner=/prabuco/i.test(m[1])?"PT. Prabuco":m[1];continue}
   const cocok=LABEL.find(x=>x[0].test(l));
-  if(!cocok)continue;
+  if(!cocok||(r.log&&!waktu(l))){if(mulai||r.log)r.log+=l+"\n";continue}
   const v=l.slice(l.indexOf(":")+1).trim();
   if(!v||v=="-")continue;
   const w=waktu(v);
@@ -125,6 +142,7 @@ function bacaWA(teks){
  }
  if(!hasil.length)throw"Baris TB tidak ditemukan.";
  for(const x of hasil){
+  x.log=x.log.trim();
   if(!x.bg||!(x.cargo>0))throw"BG atau CARGO belum ada untuk TB "+x.tb;
   if(dur(x.start,x.stop)<0)throw"Stop load lebih awal dari start load: "+x.bg;
  }
@@ -135,7 +153,7 @@ function imporRekap(t){
  try{
   const d=JSON.parse(t.slice(t.indexOf("REKAP1:")+7).trim());
   if(!Array.isArray(d)||!d.every(r=>r.bg&&r.cargo>0))throw 0;
-  if(confirm("Ganti data dengan "+d.length+" muatan dari pesan ini?")){data=d.map(r=>({...Object.fromEntries(K.map(k=>[k,String(r[k]??"")])),cargo:+r.cargo,murni:+r.murni||0}));$("paste").value="";clear_();render();kirimAwan()}
+  if(confirm("Ganti data dengan "+d.length+" muatan dari pesan ini?")){data=d.map(r=>({...Object.fromEntries(K.map(k=>[k,String(r[k]??"")])),cargo:+r.cargo,murni:+r.murni||0,log:String(r.log||"")}));$("paste").value="";clear_();render();kirimAwan()}
  }catch(e){alert("Pesan data tidak lengkap. Salin seluruh pesan lalu tempel lagi.")}
 }
 $("imp").onclick=()=>{
@@ -145,7 +163,7 @@ $("imp").onclick=()=>{
  try{
   const[teks,salah]=koreksi(t),baru=bacaWA(teks),sama=(a,b)=>a.toUpperCase()==b.toUpperCase();
   const cari=r=>data.findIndex(d=>sama(d.tb,r.tb)&&sama(d.bg,r.bg)&&["eta","sandar"].some(k=>r[k]&&d[k].slice(0,10)==r[k].slice(0,10)));
-  baru.forEach(r=>{const i=cari(r);if(i>=0&&!r.murni)r.murni=data[i].murni||0});
+  baru.forEach(r=>{const i=cari(r);if(i>=0&&!r.log){r.murni=r.murni||data[i].murni||0;r.log=data[i].log||""}});
   const info=baru.map(r=>`${r.tb} / ${r.bg}${cari(r)<0?"":" (ganti data lama)"}\nCargo ${f(r.cargo)} MT\nLoading murni ${murni(r)||"-"}, kotor ${kotor(r)||"-"}\nRate ${rate(r)?f(rate(r),1):"-"} MT/jam`).join("\n\n");
   if(!confirm((salah.length?"Koreksi ejaan:\n"+salah.join("\n")+"\n\n":"")+info+"\n\nSimpan?"))return;
   baru.forEach(r=>{const i=cari(r);i<0?data.push(r):data[i]=r});
