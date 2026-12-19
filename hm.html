@@ -11,6 +11,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid 
 <div class="c" id="login"><input id="nama" placeholder="Nama (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
 <div id="isi" hidden>
 <div class="c" id="adm" hidden><b>Upload file Excel</b><br><small>Perlu kolom Tanggal, Nama Operator, Unit, HM Awal, HM Akhir</small><input type="file" id="file" accept=".xlsx,.xls,.xlsm"></div>
+<div class="c" id="tarifbox" hidden><b>Tarif per jam (Rp)</b><input id="tarif" type="number" min="0" placeholder="Tarif semua karyawan, contoh 22000"><input id="tarifOrang" type="number" min="0" placeholder="Tarif khusus orang ini (kosong = ikut tarif semua)" hidden><button id="simpanTarif">Simpan tarif</button></div>
 <div class="c"><select id="orang"></select><small>Dari</small><input id="dari" type="date"><small>Sampai</small><input id="sampai" type="date"><div id="hasil"></div></div>
 <div class="c"><button id="keluar">Keluar</button></div></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -57,7 +58,10 @@ function baca(baris){
  return{hasil,salah};
 }
 const total=b=>b.reduce((s,r)=>s+r.akhir-r.awal,0);
-let db,auth,admin=false,daftar={},urutan=0;
+let db,auth,admin=false,daftar={},urutan=0,tarif={umum:0,per:{}};
+const rp=n=>"Rp"+Math.round(n).toLocaleString("id-ID");
+const tarifDari=k=>(tarif.per&&tarif.per[k]>0)?tarif.per[k]:(tarif.umum||0);
+const upahBaris=(k,j)=>admin&&tarifDari(k)>0?`<p><b>${fmt(j)} jam × ${rp(tarifDari(k))} = ${rp(j*tarifDari(k))}</b></p>`:"";
 const dok=(u,bln)=>db.doc(`hm/${u}/bulan/${bln}`);
 async function ambil(u,bln){const d=await dok(u,bln).get({source:"server"});return d.exists?d.data().baris:[]}
 async function periode(u,dari,sampai){
@@ -67,16 +71,18 @@ async function periode(u,dari,sampai){
 async function tampil(){
  const u=$("orang").value,dari=$("dari").value,sampai=$("sampai").value,no=++urutan;
  if(!u||!dari||!sampai)return $("hasil").innerHTML="Belum ada data.";
+ $("tarifOrang").hidden=!(admin&&u!="*");$("tarifOrang").value=tarif.per&&tarif.per[u]||"";
  $("hasil").textContent="Memuat…";
  try{
   let html;
   if(u=="*"){
-   const semua=await Promise.all(Object.keys(daftar).map(async k=>[daftar[k],total(await periode(k,dari,sampai))]));
-   html="<table><tr><th>Nama</th><th>Total jam</th></tr>"+semua.sort().map(([n,j])=>`<tr><td>${esc(n)}</td><td>${fmt(j)}</td></tr>`).join("")+`<tr><th>TOTAL</th><th>${fmt(semua.reduce((s,x)=>s+x[1],0))}</th></tr></table>`;
+   const semua=await Promise.all(Object.keys(daftar).map(async k=>({n:daftar[k],j:total(await periode(k,dari,sampai)),t:tarifDari(k)})));
+   const pakai=admin&&semua.some(x=>x.t>0);
+   html="<table><tr><th>Nama</th><th>Total jam</th>"+(pakai?"<th>Tarif/jam</th><th>Upah</th>":"")+"</tr>"+semua.sort((a,b)=>a.n.localeCompare(b.n)).map(x=>`<tr><td>${esc(x.n)}</td><td>${fmt(x.j)}</td>${pakai?`<td>${rp(x.t)}</td><td>${rp(x.j*x.t)}</td>`:""}</tr>`).join("")+`<tr><th>TOTAL</th><th>${fmt(semua.reduce((s,x)=>s+x.j,0))}</th>${pakai?`<th></th><th>${rp(semua.reduce((s,x)=>s+x.j*x.t,0))}</th>`:""}</tr></table>`;
   }else{
    const b=await periode(u,dari,sampai),unit={};
    b.forEach(r=>unit[r.unit]=(unit[r.unit]||0)+r.akhir-r.awal);
-   html=`<h3>${esc(daftar[u])}: ${fmt(total(b))} jam, ${fmt(b.reduce((s,r)=>s+(r.rit||0),0))} rit</h3>`+Object.entries(unit).map(([n,j])=>`${esc(n)}: <b>${fmt(j)} jam</b><br>`).join("")+
+   html=`<h3>${esc(daftar[u])}: ${fmt(total(b))} jam, ${fmt(b.reduce((s,r)=>s+(r.rit||0),0))} rit</h3>`+upahBaris(u,total(b))+Object.entries(unit).map(([n,j])=>`${esc(n)}: <b>${fmt(j)} jam</b><br>`).join("")+
    "<table><tr><th>Tanggal</th><th>Shift</th><th>Unit</th><th>HM awal</th><th>HM akhir</th><th>Jam</th><th>Lokasi</th><th>Rit</th><th>Aktivitas</th></tr>"+b.map(r=>`<tr><td>${r.tgl.split("-").reverse().join("/")}</td><td>${esc(r.shift||"")}</td><td>${esc(r.unit)}</td><td>${fmt(r.awal)}</td><td>${fmt(r.akhir)}</td><td>${fmt(r.akhir-r.awal)}</td><td>${esc(r.lokasi||"")}</td><td>${r.rit||""}</td><td>${esc(r.job||"")}</td></tr>`).join("")+"</table>";
   }
   if(no==urutan)$("hasil").innerHTML=html;
@@ -120,11 +126,11 @@ else{
  auth.onAuthStateChanged(async u=>{
   $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};urutan++;
   if(!u)return;
-  admin=u.uid===ADMIN_UID;$("adm").hidden=!admin;
+  admin=u.uid===ADMIN_UID;$("adm").hidden=$("tarifbox").hidden=!admin;
   const n=new Date(),p=x=>String(x).padStart(2,"0"),b=n.getFullYear()+"-"+p(n.getMonth()+1);
   $("dari").value=b+"-01";$("sampai").value=b+"-"+p(new Date(n.getFullYear(),n.getMonth()+1,0).getDate());
   try{
-   if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{}}
+   if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{};const t=await db.doc("hm_admin/tarif").get();if(t.exists)tarif={umum:t.data().umum||0,per:t.data().per||{}};$("tarif").value=tarif.umum||""}
    else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()}}
    isiOrang();
   }catch(e){$("hasil").textContent="Gagal memuat: "+e.message}
@@ -132,6 +138,11 @@ else{
 }
 $("masuk").onclick=()=>{const n=$("nama").value.trim(),email=n.includes("@")?n:kunci(n)+DOMAIN;
  auth.signInWithEmailAndPassword(email,$("sandi").value).then(()=>$("sandi").value="").catch(()=>alert("Nama atau password salah, atau tidak ada internet."))};
+$("simpanTarif").onclick=async()=>{
+ const u=$("orang").value;tarif.umum=Math.max(0,+$("tarif").value||0);
+ if(u&&u!="*"){const v=+$("tarifOrang").value;if(v>0)tarif.per[u]=v;else delete tarif.per[u]}
+ try{await db.doc("hm_admin/tarif").set(tarif);tampil()}catch(e){alert("Gagal menyimpan tarif: "+e.message)}
+};
 $("keluar").onclick=()=>auth.signOut();
 $("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
 </script>
