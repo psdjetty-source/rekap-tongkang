@@ -58,10 +58,10 @@ function baca(baris){
  return{hasil,salah};
 }
 const total=b=>b.reduce((s,r)=>s+r.akhir-r.awal,0);
-let db,auth,admin=false,daftar={},urutan=0,tarif={umum:0,per:{}};
+let db,auth,admin=false,daftar={},urutan=0,tarif={umum:0,per:{}},tarifSaya=0;
 const rp=n=>"Rp"+Math.round(n).toLocaleString("id-ID");
-const tarifDari=k=>(tarif.per&&tarif.per[k]>0)?tarif.per[k]:(tarif.umum||0);
-const upahBaris=(k,j)=>admin&&tarifDari(k)>0?`<p><b>${fmt(j)} jam × ${rp(tarifDari(k))} = ${rp(j*tarifDari(k))}</b></p>`:"";
+const tarifDari=k=>!admin?tarifSaya:(tarif.per&&tarif.per[k]>0)?tarif.per[k]:(tarif.umum||0);
+const upahBaris=(k,j)=>tarifDari(k)>0?`<p><b>${fmt(j)} jam × ${rp(tarifDari(k))} = ${rp(j*tarifDari(k))}</b></p>`:"";
 const dok=(u,bln)=>db.doc(`hm/${u}/bulan/${bln}`);
 async function ambil(u,bln){const d=await dok(u,bln).get({source:"server"});return d.exists?d.data().baris:[]}
 async function periode(u,dari,sampai){
@@ -111,6 +111,7 @@ $("file").onchange=async ev=>{
    const[u,bln]=g.split("|"),tgl=new Set(baris.map(r=>r.tgl));
    const lama=(await ambil(u,bln)).filter(r=>!tgl.has(r.tgl));
    batch.set(dok(u,bln),{baris:[...lama,...baris.map(({nama,...r})=>r)]});
+   batch.set(db.doc(`hm/${u}/info/tarif`),{tarif:tarifDari(u)});
    daftar[u]=baris[0].nama;
   }));
   batch.set(db.doc("hm_admin/daftar"),{nama:daftar});
@@ -131,7 +132,7 @@ else{
   $("dari").value=b+"-01";$("sampai").value=b+"-"+p(new Date(n.getFullYear(),n.getMonth()+1,0).getDate());
   try{
    if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{};const t=await db.doc("hm_admin/tarif").get();if(t.exists)tarif={umum:t.data().umum||0,per:t.data().per||{}};$("tarif").value=tarif.umum||""}
-   else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()}}
+   else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()};try{const t=await db.doc(`hm/${k}/info/tarif`).get();tarifSaya=t.exists?t.data().tarif||0:0}catch(e){tarifSaya=0}}
    isiOrang();
   }catch(e){$("hasil").textContent="Gagal memuat: "+e.message}
  });
@@ -141,7 +142,11 @@ $("masuk").onclick=()=>{const n=$("nama").value.trim(),email=n.includes("@")?n:k
 $("simpanTarif").onclick=async()=>{
  const u=$("orang").value;tarif.umum=Math.max(0,+$("tarif").value||0);
  if(u&&u!="*"){const v=+$("tarifOrang").value;if(v>0)tarif.per[u]=v;else delete tarif.per[u]}
- try{await db.doc("hm_admin/tarif").set(tarif);tampil()}catch(e){alert("Gagal menyimpan tarif: "+e.message)}
+ try{
+  const batch=db.batch();batch.set(db.doc("hm_admin/tarif"),tarif);
+  Object.keys(daftar).forEach(k=>batch.set(db.doc(`hm/${k}/info/tarif`),{tarif:tarifDari(k)}));
+  await batch.commit();tampil();
+ }catch(e){alert("Gagal menyimpan tarif: "+e.message)}
 };
 $("keluar").onclick=()=>auth.signOut();
 $("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
