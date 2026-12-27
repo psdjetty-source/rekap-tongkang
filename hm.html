@@ -28,7 +28,7 @@ input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;fon
 <div class="c"><div class="no"><select id="orang"></select><label>Pilih bulan<input id="bulan" type="month"></label><div class="dua"><label>Dari<input id="dari" type="date"></label><label>Sampai<input id="sampai" type="date"></label></div><button id="xls">Ekspor Excel</button><button id="cetak">Cetak / simpan PDF</button></div><div id="hasil"></div></div>
 </div>
 <div id="vRoster" hidden>
-<div class="c no" id="radm" hidden><b>Upload roster (Excel)</b><br><small>Kolom Nama dan tanggal 1 sampai 31, isi D, N, STB-D, STB-N, OFF, L, CT atau CP. Jabatan dari kolom Jabatan atau dari judul, misalnya ROSTER PENGAWAS STOCKPILE JANUARI 2027. Roster disimpan untuk bulan yang dipilih di bawah.</small><input type="file" id="rfile" accept=".xlsx,.xls,.xlsm"><button id="contoh">Unduh contoh format</button></div>
+<div class="c no" id="radm" hidden><b>Upload roster (Excel)</b><br><small>Kolom Nama dan tanggal 1 sampai 31, isi D, N, STB-D, STB-N, OFF, L, CT atau CP. Jabatan dari kolom Jabatan atau dari judul, misalnya ROSTER PENGAWAS STOCKPILE JANUARI 2027. Roster disimpan untuk bulan yang dipilih di bawah.</small><input type="file" id="rfile" accept=".xlsx,.xls,.xlsm"><button id="contoh">Unduh contoh format</button><button id="hapusRoster">Hapus roster bulan ini</button></div>
 <div class="c"><div class="no"><label>Bulan<input id="rbulan" type="month"></label><label id="ljab">Jabatan<select id="jabatan"></select></label><button id="rcetak">Cetak / simpan PDF</button></div><div id="rhasil"></div></div>
 </div>
 <div class="c no"><button id="keluar">Keluar</button></div></div>
@@ -234,6 +234,20 @@ $("rfile").onchange=async ev=>{
   await muatRoster();alert("Roster tersimpan.");
  }catch(e){alert("Gagal menyimpan roster: "+e.message)}
  finally{ev.target.value=""}
+};
+$("hapusRoster").onclick=async()=>{
+ const b=$("rbulan").value;if(!b)return alert("Pilih bulan dulu.");
+ try{
+  const d=await dokRoster(b).get({source:"server"});
+  if(!d.exists)return alert("Tidak ada roster di bulan ini.");
+  const orang=Object.keys(d.data().data);
+  if(!confirm(`Hapus SEMUA roster bulan ${b.split("-").reverse().join("/")} (${orang.length} orang)?`))return;
+  const batch=db.batch();
+  orang.forEach(k=>batch.delete(dokRoster(b,k)));
+  batch.delete(dokRoster(b));
+  await batch.commit();
+  await muatRoster();alert("Roster bulan ini sudah dihapus.");
+ }catch(e){alert("Gagal menghapus: "+e.message)}
 };
 $("contoh").onclick=()=>{
  const b=$("rbulan").value;if(!b)return alert("Pilih bulan dulu.");
