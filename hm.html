@@ -31,7 +31,8 @@ input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;fon
 <div class="c no" id="radm" hidden><b>Upload roster (Excel)</b><br><small>Kolom Nama dan tanggal 1 sampai 31, isi D, N, STB-D, STB-N, OFF, L, CT atau CP. Jabatan dari kolom Jabatan atau dari judul, misalnya ROSTER PENGAWAS STOCKPILE JANUARI 2027. Roster disimpan untuk bulan yang dipilih di bawah.</small><input type="file" id="rfile" accept=".xlsx,.xls,.xlsm"><button id="contoh">Unduh contoh format</button><button id="hapusRoster">Hapus roster bulan ini</button></div>
 <div class="c"><div class="no"><label>Bulan<input id="rbulan" type="month"></label><label id="ljab">Jabatan<select id="jabatan"></select></label><button id="rcetak">Cetak / simpan PDF</button></div><div id="rhasil"></div></div>
 </div>
-<div class="c no"><button id="keluar">Keluar</button></div></div>
+<div class="c no"><button id="bukaGanti">Ganti password</button><button id="keluar">Keluar</button>
+<div id="boxGanti" hidden><input id="pLama" type="password" placeholder="Password lama" autocomplete="current-password"><input id="pBaru" type="password" placeholder="Password baru (minimal 6 karakter)" autocomplete="new-password"><input id="pUlang" type="password" placeholder="Ulangi password baru" autocomplete="new-password"><button id="simpanSandi">Simpan password</button></div></div></div>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -266,7 +267,7 @@ else{
  auth.onAuthStateChanged(async u=>{
   $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};ekspor=[];urutan++;
   tarif={umum:0,per:{}};tarifSaya=0;
-  roster={};rno++;$("rhasil").innerHTML="";$("jabatan").innerHTML="";menu(false);
+  roster={};rno++;$("rhasil").innerHTML="";$("jabatan").innerHTML="";menu(false);kosongkanSandi();
   if(!u)return;
   admin=u.uid===ADMIN_UID;$("adm").hidden=$("tarifbox").hidden=$("radm").hidden=!admin;$("ljab").hidden=!admin;
   const n=new Date();pilihBulan(n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"));$("rbulan").value=$("bulan").value;
@@ -295,6 +296,19 @@ $("xls").onclick=()=>{
 };
 $("cetak").onclick=()=>window.print();
 $("bulan").onchange=()=>{if($("bulan").value){pilihBulan($("bulan").value);tampil()}};
+$("bukaGanti").onclick=()=>$("boxGanti").hidden=!$("boxGanti").hidden;
+$("simpanSandi").onclick=async()=>{
+ const lama=$("pLama").value,baru=$("pBaru").value,u=auth.currentUser;
+ if(!lama)return alert("Isi password lama.");
+ if(baru.length<6||baru=="123456")return alert("Password baru minimal 6 karakter dan bukan 123456.");
+ if(baru!=$("pUlang").value)return alert("Ulangan password baru tidak sama.");
+ try{
+  await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,lama));
+  await u.updatePassword(baru);
+  kosongkanSandi();alert("Password sudah diganti.");
+ }catch(e){alert("Gagal mengganti password. Cek password lama dan internet.")}
+};
+function kosongkanSandi(){$("pLama").value=$("pBaru").value=$("pUlang").value="";$("boxGanti").hidden=true}
 $("keluar").onclick=()=>auth.signOut();
 $("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
 </script>
