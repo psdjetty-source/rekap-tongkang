@@ -183,7 +183,7 @@ function tampilRoster(){
   const jml=[["D (siang)",/^D$/],["N (malam)",/^N$/],["Cuti (CT/CP)",/^C[TP]$/],["OFF",/^OFF$/]];
   return `<h4>${esc(j)} (${org.length} orang)</h4><div class="geser"><table class="ros"><tr><th>Nama</th>${hari.map(h=>`<th>${nmHari(h)}<br>${h}</th>`).join("")}</tr>`
   +org.map(x=>`<tr><td>${esc(x.nama)}</td>${hari.map(h=>sel(x.hari[h]||"")).join("")}</tr>`).join("")
-  +(admin?jml.map(([l,re])=>`<tr><td><b>${l}</b></td>${hari.map(h=>`<td><b>${org.filter(x=>re.test(x.hari[h]||"")).length}</b></td>`).join("")}</tr>`).join(""):"")+"</table></div>";
+  +jml.map(([l,re])=>`<tr><td><b>${l}</b></td>${hari.map(h=>`<td><b>${org.filter(x=>re.test(x.hari[h]||"")).length}</b></td>`).join("")}</tr>`).join("")+"</table></div>";
  }).join("")||"Belum ada roster untuk bulan ini.");
 }
 function bacaRoster(baris,bln){
@@ -228,7 +228,8 @@ $("rfile").onchange=async ev=>{
   const d=await dokRoster(b).get({source:"server"}),lama=d.exists?d.data().data:{},batch=db.batch();
   const sisa=Object.fromEntries(Object.entries(lama).filter(([k,x])=>!jab.has(x.jabatan)));
   batch.set(dokRoster(b),{data:{...sisa,...data}});
-  Object.entries(data).forEach(([k,x])=>batch.set(dokRoster(b,k),{data:{[k]:x}}));
+  // tiap karyawan menerima roster semua orang yang satu jabatan
+  Object.entries(data).forEach(([k,x])=>batch.set(dokRoster(b,k),{data:Object.fromEntries(Object.entries(data).filter(([,y])=>y.jabatan==x.jabatan))}));
   Object.keys(lama).filter(k=>!data[k]&&!sisa[k]).forEach(k=>batch.delete(dokRoster(b,k)));
   await batch.commit();
   await muatRoster();alert("Roster tersimpan.");
