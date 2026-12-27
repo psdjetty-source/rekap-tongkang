@@ -1,19 +1,28 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HM Unit</title>
 <style>
-body{margin:0;background:#eef2f1;color:#17302c;font:15px sans-serif}
-header{background:#11574a;color:#fff;padding:16px;font-size:19px;font-weight:700}
-.c{background:#fff;border-radius:10px;margin:10px;padding:12px;overflow-x:auto}
-button{background:#11574a;color:#fff;border:0;border-radius:8px;padding:10px 14px;margin:3px}
-input,select,textarea{width:100%;box-sizing:border-box;padding:8px;margin:3px 0 8px;font:inherit}
-table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #c5d5d1;padding:5px;text-align:left}
+:root{color-scheme:light dark;--bg:#e9eeec;--card:#fff;--ink:#14302b;--mut:#5b716c;--line:#cbd9d5;--main:#11574a;--acc:#f2b705}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b19;--card:#172724;--ink:#e3eeeb;--mut:#93aca6;--line:#2e4540;--main:#1d7562}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:var(--main);color:#fff;padding:18px 16px;font-size:20px;font-weight:700;border-bottom:5px solid var(--acc)}
+main{max-width:900px;margin:auto;padding:4px 10px}
+.c{background:var(--card);border-radius:12px;margin:10px 0;padding:14px}
+button{background:var(--main);color:#fff;border:0;border-radius:8px;padding:11px 16px;margin:4px 4px 0 0;font:inherit;cursor:pointer}
+input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.dua{display:flex;gap:8px}.dua label{flex:1;min-width:0}small,label{color:var(--mut)}
+.kotak{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.kotak div{flex:1;min-width:110px;border-left:4px solid var(--acc);padding:4px 10px}.kotak b{display:block;font-size:22px}
+.geser{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:7px;text-align:left}th{color:var(--mut)}
+@media print{:root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mut:#333;--line:#999}.no{display:none!important}.geser{overflow:visible}table{font-size:10px}header{color:#000;background:none}}
 </style>
 <header>Rekap HM Unit</header>
+<main>
 <div class="c" id="login"><input id="nama" placeholder="Nama (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
 <div id="isi" hidden>
-<div class="c" id="adm" hidden><b>Upload file Excel</b><br><small>Perlu kolom Tanggal, Nama Operator, Unit, HM Awal, HM Akhir</small><input type="file" id="file" accept=".xlsx,.xls,.xlsm"></div>
-<div class="c" id="tarifbox" hidden><b>Tarif per jam (Rp)</b><input id="tarif" type="number" min="0" placeholder="Tarif semua karyawan, contoh 22000"><input id="tarifOrang" type="number" min="0" placeholder="Tarif khusus orang ini (kosong = ikut tarif semua)" hidden><button id="simpanTarif">Simpan tarif</button></div>
-<div class="c"><select id="orang"></select><small>Dari</small><input id="dari" type="date"><small>Sampai</small><input id="sampai" type="date"><div id="hasil"></div></div>
-<div class="c"><button id="keluar">Keluar</button></div></div>
+<div class="c no" id="adm" hidden><b>Upload file Excel</b><br><small>Perlu kolom Tanggal, Nama Operator, Unit, HM Awal, HM Akhir</small><input type="file" id="file" accept=".xlsx,.xls,.xlsm"></div>
+<div class="c no" id="tarifbox" hidden><b>Tarif per jam (Rp)</b><input id="tarif" type="number" min="0" placeholder="Tarif semua karyawan, contoh 22000"><input id="tarifOrang" type="number" min="0" placeholder="Tarif khusus orang ini (kosong = ikut tarif semua)" hidden><button id="simpanTarif">Simpan tarif</button></div>
+<div class="c"><div class="no"><select id="orang"></select><label>Pilih bulan<input id="bulan" type="month"></label><div class="dua"><label>Dari<input id="dari" type="date"></label><label>Sampai<input id="sampai" type="date"></label></div><button id="xls">Ekspor Excel</button><button id="cetak">Cetak / simpan PDF</button></div><div id="hasil"></div></div>
+<div class="c no"><button id="keluar">Keluar</button></div></div>
+</main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -58,10 +67,13 @@ function baca(baris){
  return{hasil,salah};
 }
 const total=b=>b.reduce((s,r)=>s+r.akhir-r.awal,0);
-let db,auth,admin=false,daftar={},urutan=0,tarif={umum:0,per:{}},tarifSaya=0;
+const slot=r=>r.tgl+"|"+kunci(String(r.shift||""));
+const tgl=t=>t.split("-").reverse().join("/");
+let db,auth,admin=false,daftar={},urutan=0,tarif={umum:0,per:{}},tarifSaya=0,ekspor=[];
 const rp=n=>"Rp"+Math.round(n).toLocaleString("id-ID");
 const tarifDari=k=>!admin?tarifSaya:(tarif.per&&tarif.per[k]>0)?tarif.per[k]:(tarif.umum||0);
-const upahBaris=(k,j)=>tarifDari(k)>0?`<p><b>${fmt(j)} jam × ${rp(tarifDari(k))} = ${rp(j*tarifDari(k))}</b></p>`:"";
+const kotak=a=>'<div class="kotak">'+a.map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("")+"</div>";
+const tabel=a=>'<div class="geser"><table>'+a.map((r,i)=>"<tr>"+r.map(v=>i?`<td>${esc(typeof v=="number"?fmt(v):v)}</td>`:`<th>${v}</th>`).join("")+"</tr>").join("")+"</table></div>";
 const dok=(u,bln)=>db.doc(`hm/${u}/bulan/${bln}`);
 async function ambil(u,bln){const d=await dok(u,bln).get({source:"server"});return d.exists?d.data().baris:[]}
 async function periode(u,dari,sampai){
@@ -70,22 +82,26 @@ async function periode(u,dari,sampai){
 }
 async function tampil(){
  const u=$("orang").value,dari=$("dari").value,sampai=$("sampai").value,no=++urutan;
+ ekspor=[];
  if(!u||!dari||!sampai)return $("hasil").innerHTML="Belum ada data.";
  $("tarifOrang").hidden=!(admin&&u!="*");$("tarifOrang").value=tarif.per&&tarif.per[u]||"";
  $("hasil").textContent="Memuat…";
  try{
-  let html;
+  let html,baris;
+  const judul=`<h3>${u=="*"?"Semua karyawan":esc(daftar[u])}</h3><small>Periode ${tgl(dari)} sampai ${tgl(sampai)}</small>`;
   if(u=="*"){
    const semua=await Promise.all(Object.keys(daftar).map(async k=>({n:daftar[k],j:total(await periode(k,dari,sampai)),t:tarifDari(k)})));
-   const pakai=admin&&semua.some(x=>x.t>0);
-   html="<table><tr><th>Nama</th><th>Total jam</th>"+(pakai?"<th>Tarif/jam</th><th>Upah</th>":"")+"</tr>"+semua.sort((a,b)=>a.n.localeCompare(b.n)).map(x=>`<tr><td>${esc(x.n)}</td><td>${fmt(x.j)}</td>${pakai?`<td>${rp(x.t)}</td><td>${rp(x.j*x.t)}</td>`:""}</tr>`).join("")+`<tr><th>TOTAL</th><th>${fmt(semua.reduce((s,x)=>s+x.j,0))}</th>${pakai?`<th></th><th>${rp(semua.reduce((s,x)=>s+x.j*x.t,0))}</th>`:""}</tr></table>`;
+   semua.sort((a,b)=>a.n.localeCompare(b.n));
+   const jam=semua.reduce((s,x)=>s+x.j,0),upah=semua.reduce((s,x)=>s+x.j*x.t,0);
+   baris=[["Nama","Total jam","Tarif/jam","Upah"],...semua.map(x=>[x.n,x.j,x.t,Math.round(x.j*x.t)])];
+   html=kotak([["Karyawan",semua.length],["Total jam",fmt(jam)],["Total upah",upah?rp(upah):"-"]])+tabel(baris);
   }else{
-   const b=await periode(u,dari,sampai),unit={};
+   const b=await periode(u,dari,sampai),unit={},t=tarifDari(u),j=total(b);
    b.forEach(r=>unit[r.unit]=(unit[r.unit]||0)+r.akhir-r.awal);
-   html=`<h3>${esc(daftar[u])}: ${fmt(total(b))} jam, ${fmt(b.reduce((s,r)=>s+(r.rit||0),0))} rit</h3>`+upahBaris(u,total(b))+Object.entries(unit).map(([n,j])=>`${esc(n)}: <b>${fmt(j)} jam</b><br>`).join("")+
-   "<table><tr><th>Tanggal</th><th>Shift</th><th>Unit</th><th>HM awal</th><th>HM akhir</th><th>Jam</th><th>Lokasi</th><th>Rit</th><th>Aktivitas</th></tr>"+b.map(r=>`<tr><td>${r.tgl.split("-").reverse().join("/")}</td><td>${esc(r.shift||"")}</td><td>${esc(r.unit)}</td><td>${fmt(r.awal)}</td><td>${fmt(r.akhir)}</td><td>${fmt(r.akhir-r.awal)}</td><td>${esc(r.lokasi||"")}</td><td>${r.rit||""}</td><td>${esc(r.job||"")}</td></tr>`).join("")+"</table>";
+   baris=[["Tanggal","Shift","Unit","HM awal","HM akhir","Jam","Lokasi","Rit","Aktivitas"],...b.map(r=>[tgl(r.tgl),r.shift||"",r.unit,r.awal,r.akhir,Math.round((r.akhir-r.awal)*100)/100,r.lokasi||"",r.rit||"",r.job||""])];
+   html=kotak([["Total jam",fmt(j)],["Ritase",fmt(b.reduce((s,r)=>s+(r.rit||0),0))],["Tarif/jam",t?rp(t):"-"],["Upah",t?rp(j*t):"-"]])+"<p>"+Object.entries(unit).map(([n,v])=>`${esc(n)}: <b>${fmt(v)} jam</b>`).join("<br>")+"</p>"+tabel(baris);
   }
-  if(no==urutan)$("hasil").innerHTML=html;
+  if(no==urutan){$("hasil").innerHTML=judul+html;ekspor=baris}
  }catch(e){if(no==urutan)$("hasil").textContent="Gagal memuat: "+e.message}
 }
 function isiOrang(){
@@ -93,6 +109,10 @@ function isiOrang(){
  $("orang").innerHTML=(admin?'<option value="*">Semua karyawan</option>':"")+Object.keys(daftar).sort().map(k=>`<option value="${k}">${esc(daftar[k])}</option>`).join("");
  if([...$("orang").options].some(o=>o.value==lama))$("orang").value=lama;
  tampil();
+}
+function pilihBulan(b){
+ const[y,m]=b.split("-").map(Number);
+ $("bulan").value=b;$("dari").value=b+"-01";$("sampai").value=b+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0");
 }
 $("file").onchange=async ev=>{
  const file=ev.target.files[0];if(!file)return;
@@ -102,14 +122,18 @@ $("file").onchange=async ev=>{
   for(const n of wb.SheetNames){data=baca(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:""}));if(data&&data.hasil.length)break}
   if(!data||!data.hasil.length)return alert("Tidak ada data yang terbaca. Cek judul kolomnya.");
   const{hasil,salah}=data;
-  if(!confirm(`Simpan ${hasil.length} baris?`+(salah.length?`\n${salah.length} baris dilewati karena belum lengkap:\n${salah.slice(0,8).join("\n")}`:"")))return;
+  const perShift={};
+  hasil.forEach(r=>{const x=perShift[kunci(r.nama)+"|"+slot(r)]||={r,j:0};x.j+=r.akhir-r.awal});
+  const janggal=Object.values(perShift).filter(x=>Math.round(x.j*100)>1200).map(x=>`${x.r.nama} ${tgl(x.r.tgl)} ${x.r.shift?"shift "+x.r.shift:"(shift kosong)"}: ${fmt(x.j)} jam`);
+  if(!confirm(`Simpan ${hasil.length} baris?`+(janggal.length?`\n\nPERIKSA, lebih dari 12 jam per shift (${janggal.length}):\n${janggal.slice(0,8).join("\n")}`:"")+(salah.length?`\n\n${salah.length} baris dilewati karena belum lengkap:\n${salah.slice(0,8).join("\n")}`:"")))return;
   const grup={};
   hasil.forEach(r=>(grup[kunci(r.nama)+"|"+r.tgl.slice(0,7)]||=[]).push(r));
   $("hasil").textContent="Menyimpan…";
   const batch=db.batch();
   await Promise.all(Object.entries(grup).map(async([g,baris])=>{
-   const[u,bln]=g.split("|"),tgl=new Set(baris.map(r=>r.tgl));
-   const lama=(await ambil(u,bln)).filter(r=>!tgl.has(r.tgl));
+   const[u,bln]=g.split("|"),isiBaru=new Set(baris.map(slot));
+   // hanya ganti data dengan tanggal DAN shift yang sama
+   const lama=(await ambil(u,bln)).filter(r=>!isiBaru.has(slot(r)));
    batch.set(dok(u,bln),{baris:[...lama,...baris.map(({nama,...r})=>r)]});
    batch.set(db.doc(`hm/${u}/info/tarif`),{tarif:tarifDari(u)});
    daftar[u]=baris[0].nama;
@@ -125,11 +149,11 @@ else{
  firebase.initializeApp({apiKey:"AIzaSyB2adBvHIzndQ1o631UMZ_VPAkFhWBXQhQ",authDomain:"aois-2929c.firebaseapp.com",projectId:"aois-2929c",appId:"1:597869545622:web:4f9a8c898783d6860bdab7"});
  auth=firebase.auth();db=firebase.firestore();
  auth.onAuthStateChanged(async u=>{
-  $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};urutan++;
+  $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};ekspor=[];urutan++;
+  tarif={umum:0,per:{}};tarifSaya=0;
   if(!u)return;
   admin=u.uid===ADMIN_UID;$("adm").hidden=$("tarifbox").hidden=!admin;
-  const n=new Date(),p=x=>String(x).padStart(2,"0"),b=n.getFullYear()+"-"+p(n.getMonth()+1);
-  $("dari").value=b+"-01";$("sampai").value=b+"-"+p(new Date(n.getFullYear(),n.getMonth()+1,0).getDate());
+  const n=new Date();pilihBulan(n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"));
   try{
    if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{};const t=await db.doc("hm_admin/tarif").get();if(t.exists)tarif={umum:t.data().umum||0,per:t.data().per||{}};$("tarif").value=tarif.umum||""}
    else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()};try{const t=await db.doc(`hm/${k}/info/tarif`).get();tarifSaya=t.exists?t.data().tarif||0:0}catch(e){tarifSaya=0}}
@@ -148,6 +172,13 @@ $("simpanTarif").onclick=async()=>{
   await batch.commit();tampil();
  }catch(e){alert("Gagal menyimpan tarif: "+e.message)}
 };
+$("xls").onclick=()=>{
+ if(!ekspor.length)return alert("Belum ada data untuk diekspor.");
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(ekspor),"HM");
+ XLSX.writeFile(wb,`hm_${$("orang").value=="*"?"semua":$("orang").value}_${$("dari").value}_${$("sampai").value}.xlsx`);
+};
+$("cetak").onclick=()=>window.print();
+$("bulan").onchange=()=>{if($("bulan").value){pilihBulan($("bulan").value);tampil()}};
 $("keluar").onclick=()=>auth.signOut();
 $("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
 </script>
