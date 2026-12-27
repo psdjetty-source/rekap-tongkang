@@ -12,15 +12,25 @@ input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;fon
 .dua{display:flex;gap:8px}.dua label{flex:1;min-width:0}small,label{color:var(--mut)}
 .kotak{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.kotak div{flex:1;min-width:110px;border-left:4px solid var(--acc);padding:4px 10px}.kotak b{display:block;font-size:22px}
 .geser{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:7px;text-align:left}th{color:var(--mut)}
-@media print{:root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mut:#333;--line:#999}.no{display:none!important}.geser{overflow:visible}table{font-size:10px}header{color:#000;background:none}}
+.menu{display:flex;gap:8px;margin-top:10px}.menu button{flex:1;margin:0;background:var(--card);color:var(--ink);border:1px solid var(--line)}.menu button[aria-pressed=true]{background:var(--main);color:#fff;border-bottom:4px solid var(--acc)}
+.ros th,.ros td{text-align:center;padding:5px;min-width:22px;white-space:nowrap}.ros th:first-child,.ros td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+.ros td.sN{background:#2b3f73;color:#fff}.ros td.sO{background:#b3362b;color:#fff}.ros td.sS{background:#8a9b96;color:#000}.ros td.sC{background:#f2b705;color:#000}
+@media print{.ros td{print-color-adjust:exact;-webkit-print-color-adjust:exact}.ros th,.ros td{padding:1px;min-width:0;font-size:8px}:root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000;--mut:#333;--line:#999}.no{display:none!important}.geser{overflow:visible}table{font-size:10px}header{color:#000;background:none}}
 </style>
 <header>Rekap HM Unit</header>
 <main>
 <div class="c" id="login"><input id="nama" placeholder="Nama (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
 <div id="isi" hidden>
+<nav class="menu no"><button id="mRekap" aria-pressed="true">Rekap HM</button><button id="mRoster" aria-pressed="false">Roster</button></nav>
+<div id="vRekap">
 <div class="c no" id="adm" hidden><b>Upload file Excel</b><br><small>Perlu kolom Tanggal, Nama Operator, Unit, HM Awal, HM Akhir</small><input type="file" id="file" accept=".xlsx,.xls,.xlsm"></div>
 <div class="c no" id="tarifbox" hidden><b>Tarif per jam (Rp)</b><input id="tarif" type="number" min="0" placeholder="Tarif semua karyawan, contoh 22000"><input id="tarifOrang" type="number" min="0" placeholder="Tarif khusus orang ini (kosong = ikut tarif semua)" hidden><button id="simpanTarif">Simpan tarif</button></div>
 <div class="c"><div class="no"><select id="orang"></select><label>Pilih bulan<input id="bulan" type="month"></label><div class="dua"><label>Dari<input id="dari" type="date"></label><label>Sampai<input id="sampai" type="date"></label></div><button id="xls">Ekspor Excel</button><button id="cetak">Cetak / simpan PDF</button></div><div id="hasil"></div></div>
+</div>
+<div id="vRoster" hidden>
+<div class="c no" id="radm" hidden><b>Upload roster (Excel)</b><br><small>Kolom Nama dan tanggal 1 sampai 31, isi D, N, STB-D, STB-N, OFF, L, CT atau CP. Jabatan dari kolom Jabatan atau dari judul, misalnya ROSTER PENGAWAS STOCKPILE JANUARI 2027. Roster disimpan untuk bulan yang dipilih di bawah.</small><input type="file" id="rfile" accept=".xlsx,.xls,.xlsm"><button id="contoh">Unduh contoh format</button></div>
+<div class="c"><div class="no"><label>Bulan<input id="rbulan" type="month"></label><label id="ljab">Jabatan<select id="jabatan"></select></label><button id="rcetak">Cetak / simpan PDF</button></div><div id="rhasil"></div></div>
+</div>
 <div class="c no"><button id="keluar">Keluar</button></div></div>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -144,6 +154,96 @@ $("file").onchange=async ev=>{
  }catch(e){alert("Gagal: "+e.message);tampil()}
  finally{ev.target.value=""}
 };
+let roster={},rno=0;
+function menu(r){$("vRekap").hidden=r;$("vRoster").hidden=!r;$("mRekap").setAttribute("aria-pressed",!r);$("mRoster").setAttribute("aria-pressed",r);if(r)muatRoster()}
+const jumlahHari=b=>{const[y,m]=b.split("-").map(Number);return new Date(y,m,0).getDate()};
+const dokRoster=(b,k)=>db.doc(k?`hm/${k}/info/roster_${b}`:`hm_admin/roster_${b}`);
+async function muatRoster(){
+ const b=$("rbulan").value,no=++rno;roster={};
+ if(!b||!auth.currentUser)return;
+ $("rhasil").textContent="Memuat…";
+ try{
+  const d=await dokRoster(b,admin?null:auth.currentUser.email.split("@")[0]).get({source:"server"});
+  if(no!=rno)return;
+  roster=d.exists?d.data().data:{};
+  const lama=$("jabatan").value,j=[...new Set(Object.values(roster).map(x=>x.jabatan))].sort();
+  $("jabatan").innerHTML='<option value="">Semua jabatan</option>'+j.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
+  if(j.includes(lama))$("jabatan").value=lama;
+  tampilRoster();
+ }catch(e){if(no==rno)$("rhasil").textContent="Gagal memuat roster: "+e.message}
+}
+function tampilRoster(){
+ const b=$("rbulan").value,hari=Array.from({length:jumlahHari(b)},(_,i)=>i+1),pilih=$("jabatan").value,grup={};
+ Object.values(roster).forEach(x=>{if(!pilih||x.jabatan==pilih)(grup[x.jabatan]||=[]).push(x)});
+ const judul=`<h3>Roster ${b.split("-").reverse().join("/")}</h3>`;
+ $("rhasil").innerHTML=judul+(Object.keys(grup).sort().map(j=>{
+  const org=grup[j].sort((x,y)=>x.nama.localeCompare(y.nama));
+  const sel=v=>`<td class="${v=="N"?"sN":v=="OFF"||v=="L"?"sO":/^STB/.test(v)?"sS":/^C/.test(v)?"sC":""}">${esc(v)}</td>`;
+  const nmHari=h=>["MIN","SEN","SEL","RAB","KAM","JUM","SAB"][new Date(b+"-"+String(h).padStart(2,"0")+"T00:00Z").getUTCDay()];
+  const jml=[["D (siang)",/^D$/],["N (malam)",/^N$/],["Cuti (CT/CP)",/^C[TP]$/],["OFF",/^OFF$/]];
+  return `<h4>${esc(j)} (${org.length} orang)</h4><div class="geser"><table class="ros"><tr><th>Nama</th>${hari.map(h=>`<th>${nmHari(h)}<br>${h}</th>`).join("")}</tr>`
+  +org.map(x=>`<tr><td>${esc(x.nama)}</td>${hari.map(h=>sel(x.hari[h]||"")).join("")}</tr>`).join("")
+  +(admin?jml.map(([l,re])=>`<tr><td><b>${l}</b></td>${hari.map(h=>`<td><b>${org.filter(x=>re.test(x.hari[h]||"")).length}</b></td>`).join("")}</tr>`).join(""):"")+"</table></div>";
+ }).join("")||"Belum ada roster untuk bulan ini.");
+}
+function bacaRoster(baris,bln){
+ const teks=r=>Array.from(r||[],x=>rapi(x));
+ const hariDari=v=>{let d=+v;if(!(d>=1&&d<=31)){const t=rapi(v)&&keTanggal(v);d=t&&t.startsWith(bln)?+t.slice(8):0}return Number.isInteger(d)&&d<=jumlahHari(bln)?d:0};
+ for(let i=0;i<baris.length;i++){
+  const kol={};
+  Array.from(baris[i]||[]).forEach((v,c)=>{const d=hariDari(v);if(d)kol[c]=d});
+  if(new Set(Object.values(kol)).size<20)continue;
+  let n=-1,j=-1;
+  for(let a=i;a>=0&&a>=i-3;a--){
+   const h=teks(baris[a]).map(x=>x.toLowerCase());
+   if(n<0)n=h.findIndex(x=>x.startsWith("nama"));
+   if(j<0)j=h.findIndex(x=>x.startsWith("jabatan"));
+  }
+  if(n<0)continue;
+  // tanpa kolom Jabatan: ambil dari judul "ROSTER <jabatan> <bulan> <tahun>"
+  const judul=baris.flatMap(teks).find(x=>/^roster\s+\S/i.test(x))||"";
+  const umum=judul.replace(/^roster\s+/i,"").replace(/\s*(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)?\s*(20\d\d)?$/i,"");
+  const data={};
+  baris.slice(i+1).forEach(r=>{
+   const nama=rapi(r[n]),k=kunci(nama);
+   if(!/[a-z]/.test(k)||/^(nama|total|jumlah|off|keterangan)$|^(d|n|cp|ct|off) *\(/i.test(nama))return;
+   const hari={};for(const c in kol)hari[kol[c]]=rapi(r[c]).toUpperCase();
+   if(!Object.values(hari).some(x=>/[A-Z]/.test(x))&&!(j>=0&&rapi(r[j])))return;
+   data[k]={nama,jabatan:((j<0?"":rapi(r[j]))||umum).toUpperCase()||"TANPA JABATAN",hari};
+  });
+  return data;
+ }
+ return null;
+}
+$("rfile").onchange=async ev=>{
+ const file=ev.target.files[0],b=$("rbulan").value;if(!file)return;
+ try{
+  if(!b)return alert("Pilih bulan dulu.");
+  const wb=XLSX.read(await file.arrayBuffer());
+  let data=null;
+  for(const n of wb.SheetNames){data=bacaRoster(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:""}),b);if(data&&Object.keys(data).length)break}
+  if(!data||!Object.keys(data).length)return alert("Roster tidak terbaca. Perlu kolom Nama dan tanggal 1 sampai 31.");
+  const jab=new Set(Object.values(data).map(x=>x.jabatan));
+  if(!confirm(`Simpan roster ${Object.keys(data).length} orang (${[...jab].join(", ")}) untuk bulan ${b.split("-").reverse().join("/")}? Jabatan lain tidak berubah.`))return;
+  const d=await dokRoster(b).get({source:"server"}),lama=d.exists?d.data().data:{},batch=db.batch();
+  const sisa=Object.fromEntries(Object.entries(lama).filter(([k,x])=>!jab.has(x.jabatan)));
+  batch.set(dokRoster(b),{data:{...sisa,...data}});
+  Object.entries(data).forEach(([k,x])=>batch.set(dokRoster(b,k),{data:{[k]:x}}));
+  Object.keys(lama).filter(k=>!data[k]&&!sisa[k]).forEach(k=>batch.delete(dokRoster(b,k)));
+  await batch.commit();
+  await muatRoster();alert("Roster tersimpan.");
+ }catch(e){alert("Gagal menyimpan roster: "+e.message)}
+ finally{ev.target.value=""}
+};
+$("contoh").onclick=()=>{
+ const b=$("rbulan").value;if(!b)return alert("Pilih bulan dulu.");
+ const hari=Array.from({length:jumlahHari(b)},(_,i)=>i+1),wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["Nama","Jabatan",...hari],["Budi","Operator",...hari.map(h=>h%7?"D":"OFF")]]),"Roster");
+ XLSX.writeFile(wb,`contoh_roster_${b}.xlsx`);
+};
+$("mRekap").onclick=()=>menu(false);$("mRoster").onclick=()=>menu(true);
+$("rbulan").onchange=muatRoster;$("jabatan").onchange=tampilRoster;
+$("rcetak").onclick=()=>window.print();
 if(!window.firebase)$("login").textContent="Tidak bisa memuat Firebase. Cek internet, lalu muat ulang.";
 else{
  firebase.initializeApp({apiKey:"AIzaSyB2adBvHIzndQ1o631UMZ_VPAkFhWBXQhQ",authDomain:"aois-2929c.firebaseapp.com",projectId:"aois-2929c",appId:"1:597869545622:web:4f9a8c898783d6860bdab7"});
@@ -151,9 +251,10 @@ else{
  auth.onAuthStateChanged(async u=>{
   $("login").hidden=!!u;$("isi").hidden=!u;$("hasil").innerHTML="";$("orang").innerHTML="";daftar={};ekspor=[];urutan++;
   tarif={umum:0,per:{}};tarifSaya=0;
+  roster={};rno++;$("rhasil").innerHTML="";$("jabatan").innerHTML="";menu(false);
   if(!u)return;
-  admin=u.uid===ADMIN_UID;$("adm").hidden=$("tarifbox").hidden=!admin;
-  const n=new Date();pilihBulan(n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"));
+  admin=u.uid===ADMIN_UID;$("adm").hidden=$("tarifbox").hidden=$("radm").hidden=!admin;$("ljab").hidden=!admin;
+  const n=new Date();pilihBulan(n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"));$("rbulan").value=$("bulan").value;
   try{
    if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{};const t=await db.doc("hm_admin/tarif").get();if(t.exists)tarif={umum:t.data().umum||0,per:t.data().per||{}};$("tarif").value=tarif.umum||""}
    else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()};try{const t=await db.doc(`hm/${k}/info/tarif`).get();tarifSaya=t.exists?t.data().tarif||0:0}catch(e){tarifSaya=0}}
