@@ -19,7 +19,7 @@ input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;fon
 </style>
 <header>Rekap HM Unit</header>
 <main>
-<div class="c" id="login"><input id="nama" placeholder="Nama (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
+<div class="c" id="login"><input id="nama" placeholder="Nama pengguna / email @amy.aios (admin: email)" autocapitalize="off"><input id="sandi" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
 <div id="isi" hidden>
 <nav class="menu no"><button id="mRekap" aria-pressed="true">Rekap HM</button><button id="mRoster" aria-pressed="false">Roster</button></nav>
 <div id="vRekap">
@@ -39,7 +39,7 @@ input,select{width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;fon
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-const ADMIN_UID="A2QBFUcqcyXalrBbGENBJgm7RRJ3",DOMAIN="@hm.aois";
+const ADMIN_UID="A2QBFUcqcyXalrBbGENBJgm7RRJ3",DOMAIN="@amy.aios";
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const kunci=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
 const fmt=n=>n.toLocaleString("id-ID",{maximumFractionDigits:2});
