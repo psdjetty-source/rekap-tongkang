@@ -312,3 +312,105 @@ function kosongkanSandi(){$("pLama").value=$("pBaru").value=$("pUlang").value=""
 $("keluar").onclick=()=>auth.signOut();
 $("orang").onchange=$("dari").onchange=$("sampai").onchange=tampil;
 </script>
+<script>
+// Menu Slip Gaji untuk hm.html. Pasang setelah script utama.
+(()=>{
+const KOL={hadir:"hadir",alpa:"alpa/ijin",ijin:"ijin/sakit dibayar",dl:"dinas luar",cuti:"cuti",off:"off",stb:"stb",total:"total hari",pokok:"gaji pokok",uhadir:"uang kehadiran",ucuti:"uang cuti",meal:"meal",hm:"hm",premi:"premi/ritase",koreksi:"koreksi bln lalu",lembur:"lembur",tgaji:"total gaji",pabs:"pot. absensi",pbpjs:"pot. bpjstk",padv:"pot. adv",thp:"thp (diterima)",bank:"bank",rek:"no rekening",an:"atas nama",jabatan:"jabatan",no:"no"};
+document.head.insertAdjacentHTML("beforeend",`<style>.slip{width:100%;border-collapse:collapse;background:#fff;color:#000;font-size:13px}.slip td{border:1px solid #bbb;padding:4px 6px}.slip td.j{background:#1f4e78;color:#fff;font-weight:700;text-align:center}.slip td.s{background:#ddebf7;font-weight:700}.slip td.a{text-align:right}.slip{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style>`);
+document.querySelector(".menu").insertAdjacentHTML("beforeend",'<button id="mSlip" aria-pressed="false">Slip Gaji</button>');
+$("vRoster").insertAdjacentHTML("afterend",`<div id="vSlip" hidden>
+<div class="c no" id="sadm" hidden><b>Upload payroll (Excel, sheet REKAP)</b><br><small>Disimpan untuk bulan gajian yang dipilih di bawah.</small><input type="file" id="sfile" accept=".xlsx,.xlsm"><b>Tanda tangan (gambar QR)</b><br><small>Upload sekali sebelum upload payroll.</small><input type="file" id="sttd" accept="image/png,image/jpeg"></div>
+<div class="c"><div class="no"><label>Bulan gajian<input id="sbulan" type="month"></label><select id="sorang" hidden></select><button id="scetak">Cetak / simpan PDF</button></div><div id="shasil"></div></div></div>`);
+let data={},no=0,ttd="";
+const saya=()=>auth.currentUser.email.split("@")[0];
+const adm=()=>auth.currentUser.uid===ADMIN_UID;
+const dokSlip=(b,k)=>db.doc(k?`hm/${k}/info/slip_${b}`:`hm_admin/slip_${b}`);
+function gambar(){
+ const x=adm()?data[$("sorang").value]:data[saya()];
+ if(!x)return $("shasil").textContent="Belum ada slip untuk bulan ini.";
+ const u=v=>Number(v)?Math.round(v).toLocaleString("id-ID"):"-",h=v=>fmt(Number(v)||0);
+ const td=(v,c="")=>`<td class="${c}">${esc(v??"")}</td>`;
+ const teks=(a,b,c,d)=>"<tr>"+td(a)+td(b)+td(c)+td(d)+"</tr>";
+ const nil=(a,b,c,d)=>"<tr>"+td(a)+td(b,"a")+td(c)+td(d,"a")+"</tr>";
+ const judul=(v,c)=>`<tr><td colspan="4" class="${c}">${esc(v)}</td></tr>`;
+ $("shasil").innerHTML='<div class="geser"><table class="slip">'+judul("SLIP GAJI KARYAWAN - SITE MML","j")+judul(x.periode,"s")
+ +teks("Nama",x.nama,"Bank",x.bank)+teks("Jabatan",x.jabatan,"No Rekening",x.rek)+teks("No Urut",x.no,"Atas Nama",x.an)
+ +judul("KEHADIRAN (HARI)","s")+nil("Hadir",h(x.hadir),"Cuti",h(x.cuti))+nil("Alpa/Ijin",h(x.alpa),"Off",h(x.off))+nil("Ijin/Sakit Dibayar",h(x.ijin),"STB",h(x.stb))+nil("Dinas Luar",h(x.dl),"Total Hari",h(x.total))
+ +'<tr><td class="s">PENDAPATAN</td><td class="s">Rp</td><td class="s">POTONGAN</td><td class="s">Rp</td></tr>'
+ +nil("Gaji Pokok",u(x.pokok),"Absensi",u(x.pabs))+nil("Uang Kehadiran",u(x.uhadir),"BPJSTK",u(x.pbpjs))+nil("Uang Cuti",u(x.ucuti),"Adv (Kasbon)",u(x.padv))
+ +nil("Meal",u(x.meal),"","")+nil("Premi/Ritase",u(x.premi),"","")+nil("Koreksi Bln Lalu",u(x.koreksi),"","")+nil("Lembur",u(x.lembur),"","")
+ +nil("Total Gaji",u(x.tgaji),"Total Potongan",u((+x.pabs||0)+(+x.pbpjs||0)+(+x.padv||0)))+nil("HM",h(x.hm),"","")
+ +'<tr><td class="s">GAJI DITERIMA (THP)</td><td class="s a">Rp '+u(x.thp)+"</td><td></td><td></td></tr>"
+ +teks("\u00a0","","","")+teks("Diterima oleh,","","Dibuat oleh,","")+((adm()?ttd:x.ttd)?`<tr><td></td><td></td><td colspan="2"><img src="${esc(adm()?ttd:x.ttd)}" alt="TTD" style="width:140px;height:140px"></td></tr>`:teks("\u00a0","","","").repeat(3))+teks("( "+x.nama+" )","","( Amonius Yogi )","")+"</table></div>";
+}
+async function muat(){
+ const b=$("sbulan").value,n=++no;data={};$("shasil").textContent="Memuat…";
+ if(!b||!auth.currentUser)return;
+ try{
+  const d=await dokSlip(b,adm()?null:saya()).get({source:"server"});
+  if(n!=no)return;
+  if(adm()){const t=await db.doc("hm_admin/ttd").get({source:"server"});ttd=t.exists?t.data().img:""}
+  if(n!=no)return;
+  if(d.exists)data=adm()?d.data().data:{[saya()]:d.data()};
+  $("sorang").hidden=!adm();
+  $("sorang").innerHTML=Object.keys(data).sort().map(k=>`<option value="${k}">${esc(data[k].nama)} - ${esc(data[k].nik)}</option>`).join("");
+  gambar();
+ }catch(e){if(n==no)$("shasil").textContent="Gagal memuat slip: "+e.message}
+}
+// nama di payroll -> nama akun yang sudah ada
+const ALIAS={hadiismanto:"hadismanto",mwahyudinutomo:"mwahyudinu"};
+function baca(rows){
+ const norm=v=>rapi(v).toLowerCase();
+ const i=rows.findIndex(r=>Array.from(r,norm).includes("thp (diterima)"));
+ if(i<0)return null;
+ const head=Array.from(rows[i],norm),n=head.indexOf("nama"),nk=head.indexOf("nik")<0?n-1:head.indexOf("nik");
+ const kurang=Object.values(KOL).filter(v=>!head.includes(v));
+ if(n<1||kurang.length)throw Error("Judul kolom tidak ketemu: "+kurang.join(", "));
+ const periode=rows.slice(0,i).flat().map(rapi).find(v=>/^periode/i.test(v))||"",hasil={};
+ rows.slice(i+1).forEach(r=>{
+  const nama=rapi(r[n]),nik=rapi(r[nk]),k=ALIAS[kunci(nama)]||kunci(nama);
+  if(!k||!/^\d+$/.test(nik))return;
+  if(hasil[k])throw Error("Nama ganda: "+nama);
+  hasil[k]={nama,nik,periode};
+  for(const f in KOL)hasil[k][f]=r[head.indexOf(KOL[f])]??"";
+ });
+ return hasil;
+}
+$("sfile").onchange=async ev=>{
+ const file=ev.target.files[0],b=$("sbulan").value;if(!file)return;
+ try{
+  if(!b)throw Error("Pilih bulan dulu.");
+  const ws=XLSX.read(await file.arrayBuffer()).Sheets.REKAP;
+  const baru=ws&&baca(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:""}));
+  if(!baru||!Object.keys(baru).length)throw Error("Sheet REKAP tidak terbaca.");
+  const list=Object.values(baru);
+  if(!confirm(`${list[0].periode}\nSimpan slip ${list.length} orang untuk ${b}?\n\nNama login:\n${Object.keys(baru).join(", ")}`))return;
+  const t=await db.doc("hm_admin/ttd").get({source:"server"});ttd=t.exists?t.data().img:"";
+  const d=await dokSlip(b).get({source:"server"}),batch=db.batch();
+  Object.keys(d.exists?d.data().data:{}).filter(k=>!baru[k]).forEach(k=>batch.delete(dokSlip(b,k)));
+  batch.set(dokSlip(b),{data:baru});
+  Object.entries(baru).forEach(([k,x])=>batch.set(dokSlip(b,k),{...x,ttd}));
+  await batch.commit();await muat();alert("Slip tersimpan.");
+ }catch(e){alert("Gagal: "+e.message)}
+ finally{ev.target.value=""}
+};
+$("sttd").onchange=ev=>{
+ const f=ev.target.files[0];ev.target.value="";if(!f)return;
+ if(f.size>150000)return alert("Gambar terlalu besar, maksimal 150 KB.");
+ const r=new FileReader();
+ r.onload=async()=>{try{await db.doc("hm_admin/ttd").set({img:r.result});ttd=r.result;if(Object.keys(data).length)gambar();alert("TTD tersimpan. Upload ulang payroll supaya muncul di slip karyawan.")}catch(e){alert("Gagal: "+e.message)}};
+ r.readAsDataURL(f);
+};
+const tutup=()=>{$("vSlip").hidden=true;$("mSlip").setAttribute("aria-pressed",false)};
+$("mRekap").addEventListener("click",tutup);$("mRoster").addEventListener("click",tutup);
+$("mSlip").onclick=()=>{
+ $("vRekap").hidden=$("vRoster").hidden=true;$("vSlip").hidden=false;
+ ["mRekap","mRoster","mSlip"].forEach(i=>$(i).setAttribute("aria-pressed",i=="mSlip"));
+ $("sadm").hidden=!adm();
+ if(!$("sbulan").value)$("sbulan").value=$("bulan").value;
+ muat();
+};
+$("sbulan").onchange=muat;$("sorang").onchange=gambar;$("scetak").onclick=()=>window.print();
+auth.onAuthStateChanged(()=>{no++;data={};ttd="";tutup();$("shasil").innerHTML="";$("sorang").innerHTML="";$("sbulan").value=""});
+})();
+</script>
