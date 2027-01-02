@@ -273,7 +273,7 @@ else{
   const n=new Date();pilihBulan(n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"));$("rbulan").value=$("bulan").value;
   try{
    if(admin){const d=await db.doc("hm_admin/daftar").get();daftar=d.exists?d.data().nama:{};const t=await db.doc("hm_admin/tarif").get();if(t.exists)tarif={umum:t.data().umum||0,per:t.data().per||{}};$("tarif").value=tarif.umum||""}
-   else{const k=u.email.split("@")[0];daftar={[k]:k.toUpperCase()};try{const t=await db.doc(`hm/${k}/info/tarif`).get();tarifSaya=t.exists?t.data().tarif||0:0}catch(e){tarifSaya=0}}
+   else{const login=u.email.split("@")[0];const k=login==="hadismanto"?"hadiismanto":login;daftar={[k]:login==="hadismanto"?"Hadi Ismanto":k.toUpperCase()};try{const t=await db.doc(`hm/${k}/info/tarif`).get();tarifSaya=t.exists?t.data().tarif||0:0}catch(e){tarifSaya=0}}
    isiOrang();
   }catch(e){$("hasil").textContent="Gagal memuat: "+e.message}
  });
